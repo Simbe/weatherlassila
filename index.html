@@ -22,8 +22,8 @@
     --panel-edge:#1C2A45;
     --border:#223050;
     --text:#EAF2FF;
-    --muted:#93A6C8;
-    --muted-dim:#7D91B4;   /* 5.4:1 on the panels (was 3.75:1) */
+    --muted:#A9BAD8;
+    --muted-dim:#96A8C8;   /* lighter, reads better from a distance */
     --amber:#F4A94A;
     --teal:#4FD1C5;
     --red:#E8646B;
@@ -370,6 +370,7 @@
   .current-panel.compact-1 .current__temp { font-size: calc(var(--u) * 7.8); }
   .current-panel.compact-1 .current__icon { font-size: calc(var(--u) * 6); }
   .current-panel.compact-2 .stat--minor { display: none; }
+  .current-panel.no-dir .wind-dir { display: none; }
 
   /* small amber dot: the weather on screen is old (fetches have been failing) */
   .stale-dot {
@@ -425,6 +426,9 @@
     white-space: nowrap;
   }
   .daily .strip-item__temp { font-size: var(--fs-xl); }
+  /* four-character temperatures (e.g. -12 degrees) in a strip: slightly smaller for the whole strip, so neighbours never touch */
+  .strip--long .strip-item__temp { font-size: calc(var(--u) * 2.7); }
+  .daily.strip--long .strip-item__temp { font-size: calc(var(--u) * 2.35); }
   .daily .strip-item__temp-max { color: var(--text); }
   .daily .strip-item__temp-min { color: var(--muted-dim); margin-left: 0.2em; }
   .strip-item__pop {
@@ -638,7 +642,7 @@
 <script>
 (function(){
 
-  var VERSION = '2.1';
+  var VERSION = '2.2';
   var LAT = 60.2292;
   var LON = 24.8842;
 
@@ -1313,6 +1317,22 @@
     return obj.year + '-' + obj.month + '-' + obj.day + 'T' + hh;
   }
 
+  // a temperature wider than its box (e.g. -12 degrees next to -17 degrees on a narrow screen)?
+  // Then that whole strip gets slightly smaller numbers, so neighbours never touch.
+  function markLongTemps(){
+    var ids = ['hourlyStrip', 'dailyStrip'];
+    for (var i = 0; i < ids.length; i++){
+      var strip = document.getElementById(ids[i]);
+      strip.classList.remove('strip--long');
+      var temps = strip.querySelectorAll('.strip-item__temp'), tooWide = false;
+      for (var j = 0; j < temps.length; j++){
+        var box = temps[j].parentNode;
+        if (temps[j].scrollWidth > box.clientWidth - 6) tooWide = true;
+      }
+      if (tooWide) strip.classList.add('strip--long');
+    }
+  }
+
   function renderHourly(hourly, offsetSec){
     var container = document.getElementById('hourlyStrip');
     container.innerHTML = '';
@@ -1334,6 +1354,7 @@
         popMarkup(hourly.precipitation_probability[j]);
       container.appendChild(item);
     }
+    markLongTemps();
   }
 
   function renderDaily(daily, first){
@@ -1355,6 +1376,7 @@
         popMarkup(daily.precipitation_probability_max[i]);
       container.appendChild(item);
     }
+    markLongTemps();
   }
 
   var weatherTimer = null;
@@ -1394,20 +1416,37 @@
   function fitCurrent(){
     var panel = document.querySelector('.current-panel');
     if (!panel) return;
-    panel.classList.remove('compact-1', 'compact-2');
+    panel.classList.remove('compact-1', 'compact-2', 'no-dir');
+    // too tall, or something wider than its box (e.g. a long temperature or wind line)?
     function overflows(){
-      var items = panel.children, bottom = 0;
-      for (var i = 0; i < items.length; i++){
+      var items = panel.children, bottom = 0, i;
+      for (i = 0; i < items.length; i++){
         if (items[i].id === 'staleDot') continue;
         var r = items[i].getBoundingClientRect();
         if (r.height > 0) bottom = Math.max(bottom, r.bottom);
       }
-      return bottom > panel.getBoundingClientRect().bottom - 6;
+      if (bottom > panel.getBoundingClientRect().bottom - 6) return true;
+      var boxes = panel.querySelectorAll('.current__top, .stat');
+      for (i = 0; i < boxes.length; i++){
+        if (boxes[i].offsetParent !== null && boxes[i].scrollWidth > boxes[i].clientWidth + 1) return true;
+      }
+      return false;
     }
-    for (var step = 1; step <= 2 && overflows(); step++) panel.classList.add('compact-' + step);
+    // fits as is, or once the wind direction letters are dropped (the arrow stays)?
+    function fits(){
+      panel.classList.remove('no-dir');
+      if (!overflows()) return true;
+      panel.classList.add('no-dir');
+      return !overflows();
+    }
+    if (fits()) return;
+    for (var step = 1; step <= 2; step++){
+      panel.classList.add('compact-' + step);
+      if (fits()) return;
+    }
   }
-  window.addEventListener('resize', fitCurrent);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCurrent);
+  window.addEventListener('resize', function(){ fitCurrent(); markLongTemps(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ fitCurrent(); markLongTemps(); });
 
   // amber dot on the weather panel when the weather hasn't updated for 30 min
   var pageStart = Date.now();
@@ -1515,6 +1554,7 @@
         popMarkup(pop);
       container.appendChild(item);
     }
+    markLongTemps();
   }
 
   function renderDailyFmi(byTime, futureTimes){
@@ -1564,6 +1604,7 @@
         popMarkup(pop);
       container.appendChild(item);
     }
+    markLongTemps();
   }
 
   function loadFmiForecastStrips(){
